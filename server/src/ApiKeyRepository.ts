@@ -17,12 +17,26 @@ const defaultConfig: ApiKeyRepositoryConfig = {
   apiKeysLastUsedKey: 'API_KEYS_LAST_USED'
 };
 
+/**
+ * Роль ключа одиночных писем (/messages): рассылки и пространства ему недоступны
+ */
+export interface MessagesRole {
+  /** Разрешённые адреса From: адрес или домен (@example.com), без учёта регистра */
+  allowedFrom: string[];
+  /** Сколько дней хранить запись о письме; по умолчанию 30 */
+  retentionDays?: number;
+  /** Куда отправлять события писем (POST JSON с подписью) */
+  webhookUrl?: string;
+}
+
 export interface ApiKeyRecord {
   /** Ключ админа: все пространства и управление пространствами и ключами (/admin) */
   admin?: boolean;
   createdAt: string;
   hash: string;
   lastUsedAt?: string;
+  /** Ключ одиночных писем: только маршруты /messages */
+  messages?: MessagesRole;
   name: string;
   /**
    * Ключ обратного прокси (фронта): только с ним сервер верит заголовку
@@ -40,13 +54,15 @@ export interface ApiKeyRecord {
  */
 export interface ApiKeyRole {
   admin?: boolean;
+  messages?: MessagesRole;
   proxy?: boolean;
   space?: string;
   system?: boolean;
 }
 
 function assertSingleRole (role: ApiKeyRole): void {
-  if ([role.admin, role.proxy, role.space, role.system].filter(Boolean).length > 1) {
+  if ([role.admin, role.messages, role.proxy, role.space, role.system]
+    .filter(Boolean).length > 1) {
     throw new Error('Choose one role');
   }
 }
@@ -55,6 +71,7 @@ function assertSingleRole (role: ApiKeyRole): void {
 function roleFields (role: ApiKeyRole): ApiKeyRole & { proxy: boolean } {
   return {
     ...role.admin ? { admin: true } : {},
+    ...role.messages ? { messages: role.messages } : {},
     proxy: Boolean(role.proxy),
     ...role.space ? { space: role.space } : {},
     ...role.system ? { system: true } : {}
@@ -65,7 +82,7 @@ function roleFields (role: ApiKeyRole): ApiKeyRole & { proxy: boolean } {
  * Ключ без роли, выданный до появления пространств
  */
 export function isLegacyKey (record: ApiKeyRole): boolean {
-  return !record.admin && !record.proxy && !record.space && !record.system;
+  return !record.admin && !record.messages && !record.proxy && !record.space && !record.system;
 }
 
 /**
@@ -80,6 +97,9 @@ export function describeRole (record: ApiKeyRole): string {
   }
   if (record.admin) {
     return 'admin';
+  }
+  if (record.messages) {
+    return 'messages';
   }
   return record.proxy ? 'proxy' : 'legacy';
 }
@@ -141,6 +161,13 @@ export class ApiKeyRepository {
       const record = { createdAt, hash, ...roleFields(role) };
       await client.hSet(this.config.apiKeysKey, name, JSON.stringify(record));
       return true;
+    });
+  }
+
+  async get (name: string): Promise<ApiKeyRecord | null> {
+    return this.redisConnectionPool.runWithConnection(async client => {
+      const json = await client.hGet(this.config.apiKeysKey, name);
+      return json ? { ...JSON.parse(json), name } : null;
     });
   }
 

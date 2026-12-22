@@ -63,6 +63,10 @@ async function resolveAllowed (
   if (record.space) {
     return { allowed: [record.space], current: record.space };
   }
+  // Ключ одиночных писем: рассылки ему недоступны
+  if (record.messages) {
+    return { allowed: [] };
+  }
   if (record.system) {
     return { allowed: 'all', system: true };
   }

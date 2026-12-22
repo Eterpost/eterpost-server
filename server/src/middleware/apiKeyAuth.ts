@@ -110,8 +110,14 @@ export function apiKeyAuth (
       if (isLegacyKey(record)) {
         logLegacy(record);
       }
+      // Ключу одиночных писем доступны только маршруты /messages
+      if (record.messages && !isMessagesPath(req.path)) {
+        res.status(403).json(error('This key may only send messages', 'FORBIDDEN'));
+        return;
+      }
       user = record.proxy ? headerValue(req, 'x-remote-user') : undefined;
       res.locals.actor = { key: record.name, user } as Actor;
+      res.locals.apiKey = record;
     } else if (config.required) {
       res.status(401).set('WWW-Authenticate', 'Bearer').json(
         error('API key required', 'API_KEY_REQUIRED')
@@ -141,6 +147,17 @@ export function apiKeyAuth (
     }
     next();
   };
+}
+
+function isMessagesPath (path: string): boolean {
+  return path === '/messages' || path.startsWith('/messages/');
+}
+
+/**
+ * Запись ключа запроса; undefined — запрос без ключа
+ */
+export function getApiKey (res: Response): ApiKeyRecord | undefined {
+  return res.locals.apiKey;
 }
 
 function getRequestKey (req: Request): string | undefined {

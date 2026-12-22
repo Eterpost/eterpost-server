@@ -11,8 +11,11 @@ import { AdminNotify, describeError, formatDateTime, spaceTitle } from './common
 
 const KEY_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-// Роли, которые можно назначить; legacy — только у старых ключей
-const ROLE_TYPES: Array<[Exclude<ApiKeyRoleType, 'legacy'>, string]> = [
+// Роли, которые можно назначить; legacy — только у старых ключей,
+// messages выдаётся командой api-keys
+type AssignableRole = Exclude<ApiKeyRoleType, 'legacy' | 'messages'>;
+
+const ROLE_TYPES: Array<[AssignableRole, string]> = [
   ['space', 'Пространство'],
   ['system', 'Системный (службы)'],
   ['admin', 'Админ'],
@@ -22,6 +25,7 @@ const ROLE_TYPES: Array<[Exclude<ApiKeyRoleType, 'legacy'>, string]> = [
 const ROLE_HINTS: Record<ApiKeyRoleType, string> = {
   admin: 'все пространства и этот раздел: пространства и ключи',
   legacy: 'старый ключ без роли: видит всё; назначьте роль',
+  messages: 'только одиночные письма (/messages); выдаётся командой api-keys',
   proxy: 'ключ фронта: через него входят в веб-интерфейс',
   space: 'только рассылки своего пространства — для сайтов и скриптов',
   system: 'все пространства — для mail-sorter и subscription-facade'
@@ -31,7 +35,7 @@ export type AdminKeysProps = AdminNotify;
 
 interface RoleDraft {
   space: string;
-  type: Exclude<ApiKeyRoleType, 'legacy'>;
+  type: AssignableRole;
 }
 
 interface AdminKeysState {
@@ -167,7 +171,8 @@ export class AdminKeys extends React.Component<AdminKeysProps, AdminKeysState> {
     const title = role.type === 'space' ?
       `Пространство «${spaceTitle(this.state.spaces, role.space)}»` :
       role.type === 'legacy' ? 'Без роли (legacy)' :
-        ROLE_TYPES.find(([type]) => type === role.type)?.[1];
+        role.type === 'messages' ? `Одиночные письма (${(role.allowedFrom || []).join(', ')})` :
+          ROLE_TYPES.find(([type]) => type === role.type)?.[1];
     return (
       <span className={'role role-' + role.type} title={ROLE_HINTS[role.type]}>{title}</span>
     );
@@ -221,7 +226,7 @@ export class AdminKeys extends React.Component<AdminKeysProps, AdminKeysState> {
   private roleDraft (key: AdminKey, state = this.state): RoleDraft {
     return state.roleDrafts[key.name] || {
       space: key.role.space || '',
-      type: key.role.type === 'legacy' ? 'space' : key.role.type
+      type: key.role.type === 'legacy' || key.role.type === 'messages' ? 'space' : key.role.type
     };
   }
 

@@ -1,7 +1,9 @@
 import { parseArgs } from 'node:util';
 import { readConfig } from './readConfig.js';
 import { RedisConnectionPoolImpl } from './RedisConnectionPool.js';
-import { ApiKeyRepository, ApiKeyRole, describeRole } from './ApiKeyRepository.js';
+import {
+  ApiKeyRepository, ApiKeyRole, describeRole, MessagesRole
+} from './ApiKeyRepository.js';
 import { SpaceRepository } from './SpaceRepository.js';
 
 
@@ -18,17 +20,51 @@ const usage = `Управление ключами API mail-server (хранят
   --admin                        ключ админа: все пространства и управление
                                  пространствами и ключами (/admin)
   --proxy                        ключ фронта, которому сервер верит в заголовке
-                                 X-Remote-User`;
+                                 X-Remote-User
+  --messages                     ключ одиночных писем: только /messages
+    --from <адрес|@домен>        разрешённый From (можно несколько раз; обязателен)
+    --webhook <url>              куда слать события писем
+    --retention <дни>            сколько хранить запись о письме (по умолчанию 30)`;
+
+// Роль messages из флагов; строка — ошибка
+function parseMessagesRole (
+  from: string[] | undefined, webhook: string | undefined, retention: string | undefined
+): MessagesRole | string {
+  const allowedFrom = (from || []).map(entry => entry.trim().toLowerCase());
+  if (!allowedFrom.length) {
+    return '--messages needs at least one --from <address|@domain>';
+  }
+  const bad = allowedFrom.find(entry => !/^[^@\s]*@[^@\s]+\.[^@\s]+$/.test(entry));
+  if (bad) {
+    return `Invalid --from "${bad}": give an address or @domain`;
+  }
+  if (webhook !== undefined && !/^https?:\/\/\S+$/.test(webhook)) {
+    return `Invalid --webhook "${webhook}": give an http(s) URL`;
+  }
+  const retentionDays = retention === undefined ? undefined : Number(retention);
+  if (retentionDays !== undefined && !(Number.isInteger(retentionDays) && retentionDays > 0)) {
+    return `Invalid --retention "${retention}": give a number of days`;
+  }
+  return {
+    allowedFrom,
+    ...retentionDays ? { retentionDays } : {},
+    ...webhook ? { webhookUrl: webhook } : {}
+  };
+}
 
 async function main () {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
       admin: { type: 'boolean' },
+      from: { multiple: true, type: 'string' },
       help: { short: 'h', type: 'boolean' },
+      messages: { type: 'boolean' },
       proxy: { type: 'boolean' },
+      retention: { type: 'string' },
       space: { type: 'string' },
-      system: { type: 'boolean' }
+      system: { type: 'boolean' },
+      webhook: { type: 'string' }
     }
   });
   const [command, name] = positionals;
@@ -44,11 +80,27 @@ async function main () {
     console.error('Empty --space: give a space name');
     return 2;
   }
+  let messages: MessagesRole | undefined;
+  if (values.messages) {
+    const parsed = parseMessagesRole(values.from, values.webhook, values.retention);
+    if (typeof parsed === 'string') {
+      console.error(parsed);
+      return 2;
+    }
+    messages = parsed;
+  } else if (values.from || values.webhook || values.retention) {
+    console.error('--from, --webhook and --retention go with --messages');
+    return 2;
+  }
   const role: ApiKeyRole = {
-    admin: values.admin, proxy: values.proxy, space: values.space, system: values.system
+    admin: values.admin, messages, proxy: values.proxy, space: values.space,
+    system: values.system
   };
-  if (command === 'set-role' && !role.admin && !role.proxy && !role.space && !role.system) {
-    console.error('Usage: api-keys set-role <name> --space <space> | --system | --admin | --proxy');
+  if (command === 'set-role' && !role.admin && !role.messages && !role.proxy && !role.space &&
+      !role.system) {
+    console.error(
+      'Usage: api-keys set-role <name> --space <space> | --system | --admin | --proxy | --messages'
+    );
     return 2;
   }
 

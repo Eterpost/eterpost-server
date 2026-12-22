@@ -255,9 +255,11 @@ export function getMe (): Promise<Me> {
 
 // Администрирование: запросы без X-Eterpost-Space — админ работает со всеми пространствами
 
-export type ApiKeyRoleType = 'admin' | 'legacy' | 'proxy' | 'space' | 'system';
+export type ApiKeyRoleType = 'admin' | 'legacy' | 'messages' | 'proxy' | 'space' | 'system';
 
 export interface ApiKeyRole {
+  // роль messages: разрешённые адреса From
+  allowedFrom?: string[];
   space?: string;
   type: ApiKeyRoleType;
 }

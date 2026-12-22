@@ -5,7 +5,8 @@ import { jsonSchemaMiddleware } from '../middleware/jsonSchemaMiddleware.js';
 import { describeActor, getActor } from '../middleware/apiKeyAuth.js';
 import { getSpaceAccess } from '../middleware/spaceAccess.js';
 import {
-  API_KEY_NAME_PATTERN, ApiKeyRecord, ApiKeyRepository, ApiKeyRole, describeRole
+  API_KEY_NAME_PATTERN, ApiKeyRecord, ApiKeyRepository, ApiKeyRole, describeRole,
+  MessagesRole
 } from '../ApiKeyRepository.js';
 import { DEFAULT_SPACE, SPACE_NAME_PATTERN, SpaceRepository } from '../SpaceRepository.js';
 import { MailingRepository } from '../MailingRepository.js';
@@ -13,13 +14,18 @@ import { Logger } from '../Logger.js';
 
 
 /**
- * Роль ключа в API админки. Legacy (без роли) назначить нельзя — только увидеть
+ * Роль ключа в API админки. Legacy (без роли) и messages (одиночные письма,
+ * выдаётся командой api-keys) назначить здесь нельзя — только увидеть
  */
 export type ApiRole =
   { type: 'admin' } | { type: 'legacy' } | { type: 'proxy' } |
-  { type: 'space', space: string } | { type: 'system' };
+  { type: 'space', space: string } | { type: 'system' } |
+  { type: 'messages' } & MessagesRole;
 
 export function toApiRole (record: ApiKeyRole): ApiRole {
+  if (record.messages) {
+    return { ...record.messages, type: 'messages' };
+  }
   if (record.space) {
     return { space: record.space, type: 'space' };
   }
