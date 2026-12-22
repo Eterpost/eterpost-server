@@ -17,7 +17,9 @@ SUBSCRIPTION_FACADE_SRC=../../subscription-facade MAIL_SORTER_SRC=../../mail-sor
 Ключи API и пространства создаёт `run.sh` после запуска mail-server:
 пространства `sales` и `news`, служебные ключи (`--system`) для mail-sorter и
 subscription-facade, ключи пространств (`--space`) для «сайтов» e2e-тестов
-и ключ админа (`--admin`, `STAND_ADMIN_KEY`) для проверки администрирования. Сервер
+ключ админа (`--admin`, `STAND_ADMIN_KEY`) для проверки администрирования и ключ
+одиночных писем (`--messages`, `STAND_MESSAGES_KEY`, webhook `http://e2e:8099/hook` —
+этап 1 запускается с `--use-aliases`, чтобы адрес `e2e` разрешался). Сервер
 работает с `server.auth.required: true`. Конфигурация facade и
 `.generated/keys.env` (переменные `STAND_*_KEY`) записываются в
 `stand/.generated/` (в git не попадает); для ручных запусков
@@ -63,6 +65,12 @@ nginx веб-интерфейса: `/images/ul`, `/images/dl/...`.
 (`server.mail.listUnsubscribe` с `{id}`), в ящик noreply приходит письмо
 об отписке с адресом `noreply+unsubscribe-<номер рассылки sales>@`.
 
+Одиночные письма (`e2e/1-messages.test.js`): синхронная отправка (`wait`),
+повтор с тем же `Idempotency-Key` возвращает то же письмо, с другим телом — 409,
+письмо доставлено с конвертом `noreply+msg-<id>-<подпись>@`, на webhook пришло
+событие `sent` с верной подписью `X-Eterpost-Signature`; в ящик noreply
+приходит DSN на адрес VERP.
+
 Затем один раз запускается mail-sorter (`config/mail-sorter.json`,
 драйвер базы `mail-server`).
 
@@ -73,6 +81,10 @@ nginx веб-интерфейса: `/images/ul`, `/images/dl/...`.
 
 Этап 2 (`e2e/2-spaces-after-sorter.test.js`): адрес исключён из рассылки
 sales и остался в рассылке news.
+
+Этап 2 (`e2e/2-messages-after-sorter.test.js`): mail-sorter сообщил о возврате
+(`POST /messages/<id>/events`), письмо в состоянии `bounced` (5.1.1), DSN помечен
+`\Deleted`.
 
 ## Ручная работа со стендом
 

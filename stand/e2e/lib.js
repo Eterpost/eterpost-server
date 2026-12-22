@@ -13,6 +13,16 @@ const SALES_KEY = process.env.STAND_SALES_KEY;
 const NEWS_KEY = process.env.STAND_NEWS_KEY;
 // Ключ админа: пространства и ключи через /admin
 const ADMIN_KEY = process.env.STAND_ADMIN_KEY;
+// Ключ одиночных писем (роль messages, webhook http://e2e:8099/hook)
+const MESSAGES_KEY = process.env.STAND_MESSAGES_KEY;
+// Одиночное письмо e2e: этап 2 находит его повтором запроса с тем же ключом
+const MESSAGE_REQUEST = {
+  from: 'noreply@example.com',
+  subject: 'Подтверждение адреса',
+  text: 'Код подтверждения: 1234',
+  to: 'grace@example.com'
+};
+const MESSAGE_IDEMPOTENCY_KEY = 'e2e-single-1';
 
 const MAILING_NAME = 'E2E рассылка';
 
@@ -34,6 +44,20 @@ async function api (path, method = 'GET', body, key = SALES_KEY) {
     throw new Error(`${method} ${path}: ${status} ${JSON.stringify(json)}`);
   }
   return json.data;
+}
+
+// POST /messages ключом одиночных писем с Idempotency-Key
+async function sendMessage (body) {
+  const response = await fetch(MAIL_SERVER_URL + '/messages', {
+    body: JSON.stringify(body),
+    headers: {
+      'Authorization': `Bearer ${MESSAGES_KEY}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': MESSAGE_IDEMPOTENCY_KEY
+    },
+    method: 'POST'
+  });
+  return { json: await response.json(), status: response.status };
 }
 
 async function findMailing (name = MAILING_NAME, key = SALES_KEY) {
@@ -89,8 +113,9 @@ async function waitFor (check, { timeout = 30000, interval = 500, what = 'condit
 }
 
 module.exports = {
-  ADMIN_KEY, api, CLIENT_URL, FACADE_URL, findMailing, MAIL_SERVER_URL, MAILING_NAME, NEWS_KEY,
+  ADMIN_KEY, api, CLIENT_URL, FACADE_URL, findMailing, MAIL_SERVER_URL, MAILING_NAME,
+  MESSAGE_REQUEST, MESSAGES_KEY, NEWS_KEY,
   rawApi,
   readMailbox,
-  SALES_KEY, sendRaw, waitFor
+  SALES_KEY, sendMessage, sendRaw, waitFor
 };

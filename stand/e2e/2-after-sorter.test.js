@@ -25,7 +25,9 @@ describe('after mail-sorter', function () {
   });
 
   it('marked processed messages as read', async function () {
-    const messages = await readMailbox('noreply@example.com');
+    // без возврата одиночного письма (помечен \Deleted, 2-messages-after-sorter.test.js)
+    const messages = (await readMailbox('noreply@example.com'))
+      .filter(message => !message.flags.has('\\Deleted'));
     // DSN, письмо человека и (1-spaces.test.js) письмо об отписке
     assert.equal(messages.length, 3);
     for (const message of messages) {
