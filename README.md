@@ -506,7 +506,8 @@ curl -H "Authorization: Bearer $KEY" -H 'Idempotency-Key: confirm-42' \
   connection error or 20 s without an answer give `202`, the message stays queued.
   Without `wait` the answer is `202` at once.
 - The queue retries temporary failures after 1, 5, 15, 60 min, then every 2 h
-  until `ttl` (24 h by default) runs out; then `failed` with `error: "expired"`.
+  until `ttl` (24 h by default, the deadline is `expiresAt`) runs out; then `failed` with
+  `error: "expired"`. The record itself is kept for `--retention` days.
 - `sent` means our server accepted the letter, not the recipient's: a bounce comes
   later and turns the message `bounced` (or `delayed` for a delayed delivery).
 - `Idempotency-Key`: a repeat within 24 h returns the same message; another body

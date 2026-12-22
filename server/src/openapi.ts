@@ -1011,7 +1011,12 @@ export const openApiDocument = {
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
           sentAt: { type: 'string', format: 'date-time' },
-          expiresAt: { type: 'string', format: 'date-time' },
+          expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            description: 'Срок доставки (createdAt + ttl): после него очередь не повторяет ' +
+              'попытки. Запись о письме хранится дольше — retention ключа'
+          },
           nextAttemptAt: { type: 'string', format: 'date-time' },
           smtp: {
             type: 'object',
