@@ -43,6 +43,8 @@ import { apiKeyAuth } from './middleware/apiKeyAuth.js';
 import { SpaceRepository } from './SpaceRepository.js';
 import { loadMailing } from './middleware/loadMailing.js';
 import { AttachmentStore } from './AttachmentStore.js';
+import { MessageService } from './messages/MessageService.js';
+import { getMessage, reportMessageEvent, sendMessage } from './controllers/messages.js';
 import { getAttachmentsConfig } from './attachments.js';
 import {
   checkAttachmentsBeforeStart, deleteAttachment, downloadAttachment, rawAttachmentBody,
@@ -57,7 +59,7 @@ export function setupRoutes (
   subscribeTemplate: Template<SubscribeTemplateContext>, receiverListFilter: ReceiverListFilter,
   sorterStatusRepository: RedisSorterStatusRepository, apiKeyRepository: ApiKeyRepository,
   addressStatsRepository: AddressStatsRepository, spaceRepository: SpaceRepository,
-  admins: string[], attachmentStore?: AttachmentStore
+  admins: string[], attachmentStore?: AttachmentStore, messageService?: MessageService
 ) {
   app.use(apiKeyAuth(
     apiKeyRepository, logger, config.server.auth || {}, isApiDocsRequest, spaceRepository, admins
@@ -111,6 +113,9 @@ export function setupRoutes (
     subscriptionRepository, repository, logger
   ));
   app.delete('/mailings/:mailingId/receivers/:receiverId', mailingById, deleteReceiver(logger));
+  app.post('/messages', sendMessage(messageService));
+  app.get('/messages/:id', getMessage(messageService));
+  app.post('/messages/:id/events', reportMessageEvent(messageService));
   app.get('/sorter/status', getSorterStatus(sorterStatusRepository, config));
   app.post('/tracking/open', trackOpen(repository));
   app.post('/tracking/click', trackClick(repository));

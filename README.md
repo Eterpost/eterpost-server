@@ -479,6 +479,69 @@ An unsubscribe link in the mailing text:
 `mailing.extraData.textAfterSubscribe` and `textAfterUnsubscribe` (HTML) replace
 the default texts on the subscription-facade pages.
 
+## Single messages
+
+Service letters to one recipient (email confirmation, a login link, a reminder)
+with tracking of failures, including bounces that arrive later. The key has the
+`messages` role:
+
+```sh
+api-keys add vpn --messages --from noreply@example.com \
+  --webhook https://vpn.example.com/eterpost-events --retention 30
+```
+
+`--from` lists the allowed From addresses (an address or `@domain`, repeatable),
+`--webhook` is where events go, `--retention` is how many days the record of a
+message is kept (30 by default).
+
+```sh
+curl -H "Authorization: Bearer $KEY" -H 'Idempotency-Key: confirm-42' \
+  -H 'Content-Type: application/json' https://mailing.example.com/api/messages \
+  -d '{"to": "user@example.com", "subject": "Confirmation", "html": "<p>…</p>",
+       "wait": true, "ttl": 86400}'
+```
+
+- `wait: true` answers after our SMTP server answers: `200` with `state` `sent`
+  or `failed` and the SMTP code and text in `smtp`. A temporary rejection, a
+  connection error or 20 s without an answer give `202`, the message stays queued.
+  Without `wait` the answer is `202` at once.
+- The queue retries temporary failures after 1, 5, 15, 60 min, then every 2 h
+  until `ttl` (24 h by default) runs out; then `failed` with `error: "expired"`.
+- `sent` means our server accepted the letter, not the recipient's: a bounce comes
+  later and turns the message `bounced` (or `delayed` for a delayed delivery).
+- `Idempotency-Key`: a repeat within 24 h returns the same message; another body
+  with the same key gets `409 IDEMPOTENCY_CONFLICT`.
+- `GET /messages/:id` shows the state; a key sees only its own messages.
+- The body of a letter is kept only until it is sent and never logged.
+- No `Precedence: bulk`, `List-Id`, `List-Unsubscribe` or tracking. Unsubscribes
+  and exclusions of mailings do not block single messages, and their bounces do not
+  exclude the address from mailings.
+
+A bounce is tied to its message by the envelope address
+`<user>+msg-<id>-<signature>@<domain>` built from `server.mail.from`: such addresses
+must be delivered to the mailbox mail-sorter reads. mail-sorter reports the bounce
+to `POST /messages/:id/events`.
+
+Events (`sent`, `failed`, `delayed`, `bounced`) are posted to the webhook of the key:
+
+```json
+{"eventId": "…", "event": "bounced", "message": "<id>", "to": "user@example.com",
+ "state": "bounced", "at": "…", "deliveredAt": "…",
+ "bounce": {"status": "5.1.1", "kind": "permanent", "diagnostic": "…", "at": "…"}}
+```
+
+The `X-Eterpost-Signature: sha256=<hex>` header is HMAC-SHA256 of the raw request
+body; the HMAC key is sha256 (hex) of the API key:
+
+```js
+const secret = createHash('sha256').update(apiKey).digest('hex');
+const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
+```
+
+Retries on a non-2xx answer: after 1, 5, 30, 120 min. Retries may reorder events:
+the outcome is the `state` field (`bounced` and `failed` are final); drop
+duplicates by `eventId`.
+
 ## API
 
 All responses are JSON `{"success": true, "data": ...}` or
@@ -563,6 +626,7 @@ Roles of API keys (`api-keys add <name> --space <space> | --system | --admin | -
 | `--system` | mail-sorter, subscription-facade | all mailings; needed for unsubscription, subscription, counters and bounces |
 | `--admin` | administrators and their scripts | all mailings and administration (`/admin`): spaces, members, keys |
 | `--proxy` | the front of the web client | spaces of the user from `X-Remote-User` (all spaces for logins in `server.auth.admins`) |
+| `--messages --from <address\|@domain>` | services sending service letters | only `/messages` (see "Single messages"); no mailings |
 | none (legacy) | keys created before spaces | all mailings, as before; logged as a warning `has no role` (at most once per 10 minutes per key) |
 
 Until some space has members, the user of a proxy key sees `default` (also a request

@@ -21,6 +21,7 @@ import {
   requestBodyJsonSchema as unsubscribeFromAllBody
 } from './controllers/unsubscribeFromAll.js';
 import { requestBodyJsonSchema as updateMailingBody } from './controllers/updateMailing.js';
+import { messageEventBody, sendMessageBody } from './controllers/messages.js';
 
 // Версия API — версия пакета: package.json в корне проекта
 // (код запускается из server/dist/src)
@@ -118,6 +119,10 @@ const login = {
 const keyName = {
   name: 'name', in: 'path', required: true, schema: { type: 'string' }, description: 'Имя ключа'
 };
+const messageIdParameter = {
+  name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z2-7]{16}$' },
+  description: 'ID письма'
+};
 const spaceForbidden = failure('Нет доступа к пространству из X-Eterpost-Space (SPACE_FORBIDDEN)');
 
 /**
@@ -183,6 +188,15 @@ export const openApiDocument = {
     { name: 'attachments', description: 'Вложения рассылок' },
     { name: 'receivers', description: 'Получатели рассылки' },
     { name: 'subscription', description: 'Подписка и отписка (используется subscription-facade)' },
+    {
+      name: 'messages',
+      description: 'Одиночные служебные письма (ключ с ролью messages). События писем ' +
+        '(sent, failed, delayed, bounced) уходят POST на webhookUrl ключа: тело JSON ' +
+        '{eventId, event, message, to, state, at, deliveredAt, smtp?, error?, bounce?}, ' +
+        'заголовок X-Eterpost-Signature: sha256=<hex HMAC-SHA256 тела; ключ HMAC — sha256 ' +
+        '(hex) ключа API>. Повторы при не-2xx: 1, 5, 30, 120 мин; из-за повторов события ' +
+        'могут прийти не по порядку — итог письма в поле state (bounced и failed конечные)'
+    },
     { name: 'mail-sorter', description: 'Используется mail-sorter' },
     {
       name: 'tracking',
@@ -872,6 +886,68 @@ export const openApiDocument = {
         }
       }
     },
+    '/messages': {
+      post: {
+        tags: ['messages'],
+        summary: 'Отправить одиночное служебное письмо',
+        description:
+          'Ключ с ролью messages. Один получатель; From — из разрешённых ключу ' +
+          '(без from — первый разрешённый адрес). Без Precedence: bulk, List-Id и ' +
+          'отслеживания переходов. Возврат письма привязывается к нему по адресу конверта.\n\n' +
+          '`wait: true` — ответ после ответа нашего SMTP-сервера: 200 со state sent или ' +
+          'failed. Временный отказ, ошибка соединения или 20 с без ответа — 202, письмо в ' +
+          'очереди (повторы через 1, 5, 15, 60 мин, дальше раз в 2 ч до ttl или 24 ч). ' +
+          'Без wait — сразу 202.\n\n' +
+          'sent — письмо принял наш сервер, а не сервер получателя: возврат может прийти ' +
+          'позже (state bounced). Заголовок Idempotency-Key (до 200 знаков): повтор в ' +
+          'течение 24 ч возвращает то же письмо; с другим телом — 409.',
+        parameters: [{
+          name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 },
+          description: 'Ключ идемпотентности'
+        }],
+        requestBody: body(sendMessageBody, {
+          to: 'user@example.com', from: 'noreply@example.com', fromName: 'Example',
+          subject: 'Подтверждение почты', html: '<p>Ссылка: …</p>', wait: true, ttl: 86400
+        }),
+        responses: {
+          200: ok(ref('Message'), 'Письмо отправлено или отвергнуто (wait: true)'),
+          202: ok(ref('Message'), 'Письмо в очереди'),
+          400: badRequest,
+          403: failure('Ключ без роли messages (FORBIDDEN) или From не разрешён (FROM_FORBIDDEN)'),
+          409: failure('Idempotency-Key уже использован с другим телом (IDEMPOTENCY_CONFLICT)')
+        }
+      }
+    },
+    '/messages/{id}': {
+      get: {
+        tags: ['messages'],
+        summary: 'Состояние одиночного письма',
+        description: 'Ключ видит только свои письма. Тела письма в ответе нет.',
+        parameters: [messageIdParameter],
+        responses: {
+          200: ok(ref('Message')),
+          404: failure('Письма нет (или оно другого ключа, или срок хранения истёк)')
+        }
+      }
+    },
+    '/messages/{id}/events': {
+      post: {
+        tags: ['mail-sorter'],
+        summary: 'Возврат одиночного письма',
+        description:
+          'Вызывает mail-sorter (системный ключ). signature — подпись из адреса конверта; ' +
+          'без неё id взят из копии письма. permanent и spam — state bounced, temporary ' +
+          '(отложенная доставка) — delayed. bounced и failed не меняются.',
+        parameters: [messageIdParameter],
+        requestBody: body(messageEventBody),
+        responses: {
+          200: ok(ref('Message')),
+          400: badRequest,
+          403: failure('Не системный ключ (FORBIDDEN) или неверная подпись (BAD_SIGNATURE)'),
+          404: failure('Письма нет')
+        }
+      }
+    },
     '/sorter/status': {
       get: {
         tags: ['mail-sorter'],
@@ -922,6 +998,39 @@ export const openApiDocument = {
       apiKeyHeader: { type: 'apiKey', in: 'header', name: 'X-API-Key' }
     },
     schemas: {
+      Message: {
+        type: 'object',
+        description: 'Одиночное письмо. queued → sent → (delayed) → bounced; queued → ' +
+          'failed. bounced и failed — конечные.',
+        properties: {
+          id: { type: 'string', example: 'k3m9q2x7a4b5c6d7' },
+          to: { type: 'string' },
+          from: { type: 'string' },
+          state: { enum: ['queued', 'sent', 'delayed', 'bounced', 'failed'] },
+          attempts: { type: 'integer' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+          sentAt: { type: 'string', format: 'date-time' },
+          expiresAt: { type: 'string', format: 'date-time' },
+          nextAttemptAt: { type: 'string', format: 'date-time' },
+          smtp: {
+            type: 'object',
+            description: 'Последний ответ нашего SMTP-сервера',
+            properties: { code: { type: 'integer' }, response: { type: 'string' } }
+          },
+          error: { type: 'string', description: 'Причина failed: ответ SMTP или expired' },
+          bounce: {
+            type: 'object',
+            properties: {
+              status: { type: 'string', example: '5.1.1' },
+              kind: { enum: ['permanent', 'temporary', 'spam'] },
+              diagnostic: { type: 'string' },
+              at: { type: 'string', format: 'date-time' }
+            }
+          }
+        },
+        required: ['id', 'to', 'from', 'state', 'attempts', 'createdAt', 'updatedAt', 'expiresAt']
+      },
       Attachment: {
         type: 'object',
         properties: {
@@ -959,10 +1068,14 @@ export const openApiDocument = {
         type: 'object',
         description: 'space — одно пространство (space), system — службы, admin — все ' +
           'пространства и /admin, proxy — фронт веб-клиента, legacy — старый ключ без роли ' +
-          '(только в списке)',
+          '(только в списке), messages — одиночные письма (только в списке; выдаётся ' +
+          'командой api-keys)',
         properties: {
-          type: { enum: ['space', 'system', 'admin', 'proxy', 'legacy'] },
-          space: { type: 'string' }
+          type: { enum: ['space', 'system', 'admin', 'proxy', 'legacy', 'messages'] },
+          space: { type: 'string' },
+          allowedFrom: { type: 'array', items: { type: 'string' } },
+          webhookUrl: { type: 'string' },
+          retentionDays: { type: 'integer' }
         },
         required: ['type']
       },

@@ -21,6 +21,9 @@ import { SpaceRepository } from './SpaceRepository.js';
 import { migrateMailingsToDefaultSpace } from './migrateSpaces.js';
 import { AttachmentStore } from './AttachmentStore.js';
 import { getAttachmentsConfig } from './attachments.js';
+import { MessageRepository } from './messages/MessageRepository.js';
+import { MessageService } from './messages/MessageService.js';
+import { ConsoleMessageTransport, SmtpMessageTransport } from './messages/MessageTransport.js';
 
 
 async function main () {
@@ -88,6 +91,14 @@ async function main () {
     mailingRepository,
     config
   );
+  const messageService = new MessageService(
+    new MessageRepository(redisConnectionPool, config.server.redis.prefixes),
+    config.server.fakeSender ? new ConsoleMessageTransport() : new SmtpMessageTransport(
+      config.server.smtp
+    ),
+    apiKeyRepository, logger, { serviceFrom: config.server.mail.from }
+  );
+  messageService.start();
   const migrated = await migrateMailingsToDefaultSpace(mailingRepository);
   if (migrated > 0) {
     logger.info(`Moved ${migrated} mailings to the default space`);
@@ -98,7 +109,7 @@ async function main () {
     config, app, mailingRepository, stateManager, logger, executor, failureCounter,
     subscriptionRepository, sender, readHandlebarsTemplate('confirm-subscription.hbs'),
     receiverListFilter, sorterStatusRepository, apiKeyRepository, addressStatsRepository,
-    spaceRepository, config.server.auth?.admins ?? [], attachmentStore
+    spaceRepository, config.server.auth?.admins ?? [], attachmentStore, messageService
   );
   const { host, port } = config.server;
   await new Promise<void>((resolve, reject) => {

@@ -474,6 +474,68 @@ bk.ru, inbox.ru после снятия блокировки), только вр
 `mailing.extraData.textAfterSubscribe` и `textAfterUnsubscribe` (HTML) заменяют
 стандартные тексты на страницах subscription-facade.
 
+## Одиночные письма
+
+Служебные письма одному получателю (подтверждение почты, ссылка входа,
+напоминание) с отслеживанием ошибок, в том числе возвратов, пришедших позже.
+Ключ — с ролью `messages`:
+
+```sh
+api-keys add vpn --messages --from noreply@example.com \
+  --webhook https://vpn.example.com/eterpost-events --retention 30
+```
+
+`--from` — разрешённые адреса From (адрес или `@домен`, можно несколько),
+`--webhook` — куда слать события, `--retention` — сколько дней хранить запись о
+письме (по умолчанию 30).
+
+```sh
+curl -H "Authorization: Bearer $KEY" -H 'Idempotency-Key: confirm-42' \
+  -H 'Content-Type: application/json' https://mailing.example.com/api/messages \
+  -d '{"to": "user@example.com", "subject": "Подтверждение", "html": "<p>…</p>",
+       "wait": true, "ttl": 86400}'
+```
+
+- `wait: true` — ответ после ответа нашего SMTP-сервера: `200`, `state` —
+  `sent` или `failed`, в `smtp` — код и текст ответа. Временный отказ, ошибка
+  соединения или 20 с без ответа — `202`, письмо в очереди. Без `wait` — сразу `202`.
+- Очередь повторяет временные отказы через 1, 5, 15, 60 мин, дальше раз в 2 ч,
+  пока не истечёт `ttl` (по умолчанию 24 ч); тогда `failed`, `error: "expired"`.
+- `sent` — письмо принял наш сервер, не сервер получателя: возврат придёт позже,
+  и письмо станет `bounced` (или `delayed` при отложенной доставке).
+- `Idempotency-Key`: повтор в течение 24 ч возвращает то же письмо; с другим
+  телом — `409 IDEMPOTENCY_CONFLICT`.
+- `GET /messages/:id` — состояние письма; ключ видит только свои письма.
+- Тело письма хранится только до отправки и в журнал не пишется.
+- В письме нет `Precedence: bulk`, `List-Id`, `List-Unsubscribe` и отслеживания.
+  Отписка и исключение в рассылках одиночные письма не блокируют, а их возвраты
+  не исключают адрес из рассылок.
+
+Возврат привязывается к письму по адресу конверта
+`<user>+msg-<id>-<подпись>@<домен>` из `server.mail.from`: такие адреса должны
+доставляться в ящик, который читает mail-sorter. mail-sorter передаёт возврат в
+`POST /messages/:id/events`.
+
+События (`sent`, `failed`, `delayed`, `bounced`) уходят `POST` на webhook ключа:
+
+```json
+{"eventId": "…", "event": "bounced", "message": "<id>", "to": "user@example.com",
+ "state": "bounced", "at": "…", "deliveredAt": "…",
+ "bounce": {"status": "5.1.1", "kind": "permanent", "diagnostic": "…", "at": "…"}}
+```
+
+Заголовок `X-Eterpost-Signature: sha256=<hex>` — HMAC-SHA256 тела запроса как есть;
+ключ HMAC — sha256 (hex) от ключа API:
+
+```js
+const secret = createHash('sha256').update(apiKey).digest('hex');
+const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
+```
+
+Повторы при ответе не 2xx: через 1, 5, 30, 120 мин. Из-за повторов события могут
+прийти не по порядку: итог — в поле `state` (`bounced` и `failed` конечные),
+дубли отбрасываются по `eventId`.
+
 ## API
 
 Все ответы — JSON `{"success": true, "data": ...}` или
@@ -558,6 +620,7 @@ node server/dist/src/apiKeysCli.js revoke site-example
 | `--system` | mail-sorter, subscription-facade | все рассылки; нужен для отписки, подписки, счётчиков и разбора возвратов |
 | `--admin` | админы и их скрипты | все рассылки и администрирование (`/admin`): пространства, участники, ключи |
 | `--proxy` | фронт веб-клиента | пространства пользователя из `X-Remote-User` (все — для логинов из `server.auth.admins`) |
+| `--messages --from <адрес\|@домен>` | сервисы, шлющие служебные письма | только `/messages` (см. «Одиночные письма»); рассылок не видит |
 | без роли (legacy) | ключи, созданные до пространств | все рассылки, как раньше; предупреждение `has no role` пишется в журнал не чаще раза в 10 минут на ключ |
 
 Пока ни у одного пространства нет участников, пользователь ключа прокси видит
