@@ -1,9 +1,9 @@
 [Unit]
-Description=Run mail-sorter hourly
+Description=Run mail-sorter every 5 minutes
 
 [Timer]
-OnCalendar=hourly
-RandomizedDelaySec=5min
+OnCalendar=*:0/5
+RandomizedDelaySec=30s
 Persistent=yes
 
 [Install]

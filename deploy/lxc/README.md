@@ -10,7 +10,7 @@ LXC-контейнер (или ВМ) с ALT Linux. Docker не нужен: пр�
    внутренняя сеть ──> mailing.<домен>   ── /api ──> mail-server 127.0.0.1:8000 ──> Redis 127.0.0.1:6379
    интернет ─────────> subscribe.<домен> ── /subscribe, /unsubscribe, /t/ ──> subscription-facade 127.0.0.1:8001
                                    mail-server, mail-sorter ── SMTP 587 ──> почтовый сервер организации ──> получатели
-   systemd-таймер (раз в час) ──> mail-sorter ── IMAP ──> ящик noreply@ (тот же почтовый сервер)
+   systemd-таймер (раз в 5 мин) ──> mail-sorter ── IMAP ──> ящик noreply@ (тот же почтовый сервер)
 ```
 
 ## 1. Контейнер

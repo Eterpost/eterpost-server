@@ -117,7 +117,7 @@ default) to mail-server.
 ### Deployment without Docker
 
 [`deploy/lxc/`](deploy/lxc/README.md) installs all three projects into an LXC
-container or a VM with ALT Linux: systemd services, an hourly timer for
+container or a VM with ALT Linux: systemd services, a 5-minute timer for
 mail-sorter, nginx for the web client and the public subscription pages, local
 Redis; mail goes out through the organisation's mail server
 (`deploy/lxc/install.sh`; the guide is in Russian).
