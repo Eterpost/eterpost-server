@@ -3,6 +3,24 @@
 All notable changes to eterpost-server. Versions follow [Semantic Versioning](https://semver.org/);
 before 1.0 a minor version brings new features and a patch version brings fixes.
 
+## 0.7.0 — 2026-12-22
+
+### Single messages
+- `POST /messages` sends one service letter (address confirmation, login link,
+  reminder) to one recipient, synchronously (`wait`) or through a queue with retries
+  until `ttl` runs out. `GET /messages/:id` shows its state: `queued`, `sent`, `delayed`,
+  `bounced` or `failed`, with the SMTP reply and the bounce details.
+- The letter goes out with the envelope `<user>+msg-<id>-<signature>@<domain>`, so a
+  bounce that comes later is tied to the letter; eterpost-sorter 0.6.0 reports it to
+  `POST /messages/:id/events`.
+- `Idempotency-Key`: a repeated request returns the same letter, another body with the
+  same key gets `409 IDEMPOTENCY_CONFLICT`.
+- Events `sent`, `failed`, `delayed` and `bounced` go to the webhook of the key, signed
+  with `X-Eterpost-Signature` (HMAC-SHA256 of the body), with retries.
+- New API key role `messages` (`api-keys add <name> --messages --from <address|@domain>
+  [--webhook <url>] [--retention <days>]`): such a key may only send its letters.
+  The admin page shows the role but cannot assign it.
+
 ## 0.6.2 — 2026-11-18
 
 ### Fixed
