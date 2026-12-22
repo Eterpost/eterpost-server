@@ -51,7 +51,7 @@
 ## `GET /messages/{id}`
 
 ```json
-{ "id": "k3m9…", "to": "user@example.com", "from": "noreply@eterfund.ru",
+{ "id": "k3m7…", "to": "user@example.com", "from": "noreply@eterfund.ru",
   "state": "queued|sent|delayed|bounced|failed",
   "createdAt": "…", "sentAt": "…", "expiresAt": "…", "attempts": 1,
   "smtp": {"code": 250, "response": "250 2.0.0 Ok: queued as …"},
@@ -70,7 +70,7 @@
 `POST <webhookUrl>`, тело JSON:
 
 ```json
-{ "eventId": "…", "event": "sent|failed|delayed|bounced", "message": "k3m9…",
+{ "eventId": "…", "event": "sent|failed|delayed|bounced", "message": "k3m7…",
   "to": "user@example.com", "state": "bounced", "at": "2026-12-22T10:00:00.000Z",
   "deliveredAt": "2026-12-22T10:00:01.000Z",
   "smtp": {…}, "error": "…", "bounce": {…} }

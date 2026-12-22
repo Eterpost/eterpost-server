@@ -1003,7 +1003,7 @@ export const openApiDocument = {
         description: 'Одиночное письмо. queued → sent → (delayed) → bounced; queued → ' +
           'failed. bounced и failed — конечные.',
         properties: {
-          id: { type: 'string', example: 'k3m9q2x7a4b5c6d7' },
+          id: { type: 'string', example: 'k3m7q2x7a4b5c6d7' },
           to: { type: 'string' },
           from: { type: 'string' },
           state: { enum: ['queued', 'sent', 'delayed', 'bounced', 'failed'] },
